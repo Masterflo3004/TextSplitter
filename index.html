@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Splitter</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1d232b;
+    --muted: #5f6b7a;
+    --border: #d5dae1;
+    --accent: #2f6fde;
+    --accent-text: #ffffff;
+    --ok: #1f8a4c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181d;
+      --panel: #1e232a;
+      --text: #e6e9ee;
+      --muted: #9aa5b3;
+      --border: #343b45;
+      --accent: #5a8ff0;
+      --accent-text: #0d1117;
+      --ok: #4cc283;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px 24px;
+    align-items: flex-end;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > span, legend { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+  fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg label { cursor: pointer; }
+  .seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .seg span {
+    display: block;
+    padding: 7px 14px;
+    border-right: 1px solid var(--border);
+    user-select: none;
+  }
+  .seg label:last-child span { border-right: 0; }
+  .seg input:checked + span { background: var(--accent); color: var(--accent-text); }
+  .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  input[type="text"] {
+    font: inherit;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 7px 10px;
+    min-width: 240px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  input[type="text"]:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .checks { display: flex; flex-direction: column; gap: 4px; }
+  .checks label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .hint { font-size: 0.8rem; color: var(--muted); }
+
+  .panes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 800px) { .panes { grid-template-columns: 1fr; } }
+  .pane { display: flex; flex-direction: column; gap: 8px; }
+  .pane-head { display: flex; justify-content: space-between; align-items: center; min-height: 36px; }
+  .pane-head h2 { font-size: 1rem; margin: 0; }
+  .stats { color: var(--muted); font-size: 0.85rem; }
+  textarea {
+    width: 100%;
+    height: 60vh;
+    min-height: 300px;
+    resize: vertical;
+    padding: 12px;
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--panel);
+    color: var(--text);
+    white-space: pre-wrap;
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    padding: 7px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
+  }
+  button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
+  button.copied { background: var(--ok); border-color: var(--ok); }
+  .btns { display: flex; gap: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Text Splitter</h1>
+  <p class="sub">Paste text on the left, choose a string, and copy the result with line breaks on the right.</p>
+
+  <section class="controls">
+    <label class="field">
+      <span>Split at</span>
+      <input type="text" id="needle" placeholder="e.g.  ;  or  -  or  Chapter" autocomplete="off" spellcheck="false">
+      <span class="hint">Several strings? Separate them with <code>|</code> (enable below).</span>
+    </label>
+
+    <fieldset>
+      <legend>Insert line break</legend>
+      <div class="seg" role="radiogroup">
+        <label><input type="radio" name="pos" value="before"><span>Before</span></label>
+        <label><input type="radio" name="pos" value="after" checked><span>After</span></label>
+        <label><input type="radio" name="pos" value="replace"><span>Replace</span></label>
+      </div>
+    </fieldset>
+
+    <div class="checks">
+      <label><input type="checkbox" id="caseSensitive" checked> Case sensitive</label>
+      <label><input type="checkbox" id="multi"> Split at several strings (separated by <code>|</code>)</label>
+      <label><input type="checkbox" id="trim" checked> Trim spaces at the start/end of each line</label>
+      <label><input type="checkbox" id="skipEmpty"> Remove empty lines</label>
+    </div>
+  </section>
+
+  <section class="panes">
+    <div class="pane">
+      <div class="pane-head">
+        <h2>Input</h2>
+        <div class="btns">
+          <button class="secondary" id="paste" type="button">Paste</button>
+          <button class="secondary" id="clear" type="button">Clear</button>
+        </div>
+      </div>
+      <textarea id="input" placeholder="Paste your text here…" spellcheck="false"></textarea>
+    </div>
+    <div class="pane">
+      <div class="pane-head">
+        <h2>Result <span class="stats" id="stats"></span></h2>
+        <button id="copy" type="button">Copy result</button>
+      </div>
+      <textarea id="output" readonly placeholder="The result appears here…" spellcheck="false"></textarea>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const input = $("input"), output = $("output"), needle = $("needle");
+  const caseSensitive = $("caseSensitive"), multi = $("multi"), trim = $("trim"), skipEmpty = $("skipEmpty");
+  const stats = $("stats"), copyBtn = $("copy");
+  const STORE = "textsplitter-settings";
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const position = () => document.querySelector('input[name="pos"]:checked').value;
+
+  function split() {
+    const text = input.value;
+    let parts = multi.checked ? needle.value.split("|") : [needle.value];
+    parts = parts.filter((p) => p.length > 0);
+
+    let result = text;
+    if (parts.length && text) {
+      // Longest first so "ab" wins over "a" when both are given.
+      parts.sort((a, b) => b.length - a.length);
+      const re = new RegExp(parts.map(escapeRe).join("|"), caseSensitive.checked ? "g" : "gi");
+      const pos = position();
+      result = text.replace(re, (m) =>
+        pos === "before" ? "\n" + m : pos === "after" ? m + "\n" : "\n"
+      );
+    }
+
+    if (trim.checked || skipEmpty.checked) {
+      let lines = result.split(/\r?\n/);
+      if (trim.checked) lines = lines.map((l) => l.trim());
+      if (skipEmpty.checked) lines = lines.filter((l) => l.trim() !== "");
+      result = lines.join("\n");
+    }
+
+    output.value = result;
+    stats.textContent = result ? "· " + result.split("\n").length + " lines" : "";
+    save();
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        needle: needle.value, pos: position(),
+        caseSensitive: caseSensitive.checked, multi: multi.checked,
+        trim: trim.checked, skipEmpty: skipEmpty.checked,
+      }));
+    } catch (e) {}
+  }
+
+  function load() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORE) || "null");
+      if (!s) return;
+      needle.value = s.needle || "";
+      const r = document.querySelector('input[name="pos"][value="' + s.pos + '"]');
+      if (r) r.checked = true;
+      caseSensitive.checked = !!s.caseSensitive;
+      multi.checked = !!s.multi;
+      trim.checked = !!s.trim;
+      skipEmpty.checked = !!s.skipEmpty;
+    } catch (e) {}
+  }
+
+  async function copy() {
+    if (!output.value) return;
+    try {
+      await navigator.clipboard.writeText(output.value);
+    } catch (e) {
+      output.select();
+      document.execCommand("copy");
+    }
+    copyBtn.textContent = "Copied!";
+    copyBtn.classList.add("copied");
+    setTimeout(() => { copyBtn.textContent = "Copy result"; copyBtn.classList.remove("copied"); }, 1500);
+  }
+
+  $("paste").addEventListener("click", async () => {
+    try { input.value = await navigator.clipboard.readText(); split(); }
+    catch (e) { input.focus(); }
+  });
+  $("clear").addEventListener("click", () => { input.value = ""; split(); input.focus(); });
+  copyBtn.addEventListener("click", copy);
+  document.querySelectorAll("input, textarea").forEach((el) => {
+    if (el !== output) el.addEventListener("input", split);
+  });
+  document.querySelectorAll('input[type="checkbox"], input[type="radio"]').forEach((el) =>
+    el.addEventListener("change", split)
+  );
+
+  load();
+  split();
+})();
+</script>
+</body>
+</html>
