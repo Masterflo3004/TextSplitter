@@ -2,7 +2,9 @@
 
 A small single-page web app: paste text, type a string, and line breaks are
 inserted **before** or **after** every occurrence of it (or the string is
-**replaced** by a line break). Copy the result with one click.
+**replaced** by a line break). Copy the result with one click, or **in chunks** of N lines (default 50) for
+programs that can't handle long pastes: press "Copy next chunk" repeatedly,
+or click a specific "Lines 51–100" button. Copied chunks are ticked off.
 
 Options: case sensitivity, several split strings at once (separated by `|`),
 trimming spaces on each line, and removing empty lines. Settings are remembered

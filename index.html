@@ -120,6 +120,33 @@
   button.secondary { background: transparent; color: var(--text); border-color: var(--border); }
   button.copied { background: var(--ok); border-color: var(--ok); }
   .btns { display: flex; gap: 8px; }
+
+  .chunks {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .chunk-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+  .chunk-bar label { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 0.9rem; }
+  input[type="number"] {
+    font: inherit;
+    width: 80px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .chunk-list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chunk-list button { padding: 5px 10px; font-size: 0.85rem; font-weight: 500; }
+  .chunk-list button.done { background: transparent; color: var(--ok); border-color: var(--ok); }
+  .chunk-list button.done::before { content: "✓ "; }
+  .chunk-list button.next { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chunk-status { color: var(--muted); font-size: 0.85rem; }
 </style>
 </head>
 <body>
@@ -168,6 +195,15 @@
         <button id="copy" type="button">Copy result</button>
       </div>
       <textarea id="output" readonly placeholder="The result appears here…" spellcheck="false"></textarea>
+      <div class="chunks">
+        <div class="chunk-bar">
+          <label>Copy in chunks of <input type="number" id="chunkSize" min="1" value="50"> lines</label>
+          <button id="copyNext" type="button">Copy next chunk</button>
+          <button class="secondary" id="resetChunks" type="button">Start over</button>
+          <span class="chunk-status" id="chunkStatus"></span>
+        </div>
+        <div class="chunk-list" id="chunkList"></div>
+      </div>
     </div>
   </section>
 </main>
@@ -208,6 +244,7 @@
 
     output.value = result;
     stats.textContent = result ? "· " + result.split("\n").length + " lines" : "";
+    buildChunks();
     save();
   }
 
@@ -217,6 +254,7 @@
         needle: needle.value, pos: position(),
         caseSensitive: caseSensitive.checked, multi: multi.checked,
         trim: trim.checked, skipEmpty: skipEmpty.checked,
+        chunkSize: document.getElementById("chunkSize").value,
       }));
     } catch (e) {}
   }
@@ -232,17 +270,101 @@
       multi.checked = !!s.multi;
       trim.checked = !!s.trim;
       skipEmpty.checked = !!s.skipEmpty;
+      if (s.chunkSize) document.getElementById("chunkSize").value = s.chunkSize;
     } catch (e) {}
   }
 
+  async function writeClipboard(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // Fallback for browsers without the async clipboard API.
+      const tmp = document.createElement("textarea");
+      tmp.value = text;
+      tmp.style.position = "fixed";
+      tmp.style.opacity = "0";
+      document.body.appendChild(tmp);
+      tmp.select();
+      document.execCommand("copy");
+      tmp.remove();
+    }
+  }
+
+  // ---- Chunked copying ----
+  const chunkSizeEl = $("chunkSize"), chunkList = $("chunkList"), chunkStatus = $("chunkStatus");
+  const copyNextBtn = $("copyNext");
+  let chunks = [], copied = new Set(), lastKey = "";
+
+  function chunkSize() {
+    const n = parseInt(chunkSizeEl.value, 10);
+    return n > 0 ? n : 50;
+  }
+
+  function buildChunks() {
+    const text = output.value;
+    const size = chunkSize();
+    const key = size + "\u0000" + text;
+    if (key === lastKey) return;
+    lastKey = key;
+    copied = new Set();
+    chunks = [];
+    if (text) {
+      const lines = text.split("\n");
+      for (let i = 0; i < lines.length; i += size) {
+        chunks.push({ from: i + 1, to: Math.min(i + size, lines.length), text: lines.slice(i, i + size).join("\n") });
+      }
+    }
+    renderChunks();
+  }
+
+  function nextIndex() {
+    for (let i = 0; i < chunks.length; i++) if (!copied.has(i)) return i;
+    return -1;
+  }
+
+  function renderChunks() {
+    chunkList.innerHTML = "";
+    const next = nextIndex();
+    chunks.forEach((c, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "secondary" + (copied.has(i) ? " done" : "") + (i === next ? " next" : "");
+      b.textContent = "Lines " + c.from + "–" + c.to;
+      b.title = "Copy chunk " + (i + 1) + " of " + chunks.length;
+      b.addEventListener("click", () => copyChunk(i));
+      chunkList.appendChild(b);
+    });
+    if (!chunks.length) {
+      chunkStatus.textContent = "";
+      copyNextBtn.disabled = true;
+      copyNextBtn.textContent = "Copy next chunk";
+    } else if (next === -1) {
+      chunkStatus.textContent = "All " + chunks.length + " chunks copied.";
+      copyNextBtn.disabled = true;
+      copyNextBtn.textContent = "Done";
+    } else {
+      chunkStatus.textContent = copied.size + " of " + chunks.length + " chunks copied";
+      copyNextBtn.disabled = false;
+      copyNextBtn.textContent = "Copy next chunk (" + (next + 1) + "/" + chunks.length + ")";
+    }
+  }
+
+  async function copyChunk(i) {
+    if (!chunks[i]) return;
+    await writeClipboard(chunks[i].text);
+    copied.add(i);
+    renderChunks();
+    chunkStatus.textContent = "Copied lines " + chunks[i].from + "–" + chunks[i].to +
+      " (" + copied.size + " of " + chunks.length + " chunks copied)";
+  }
+
+  copyNextBtn.addEventListener("click", () => { const i = nextIndex(); if (i !== -1) copyChunk(i); });
+  $("resetChunks").addEventListener("click", () => { copied = new Set(); renderChunks(); });
+  chunkSizeEl.addEventListener("input", () => { buildChunks(); save(); });
+
   async function copy() {
     if (!output.value) return;
-    try {
-      await navigator.clipboard.writeText(output.value);
-    } catch (e) {
-      output.select();
-      document.execCommand("copy");
-    }
+    await writeClipboard(output.value);
     copyBtn.textContent = "Copied!";
     copyBtn.classList.add("copied");
     setTimeout(() => { copyBtn.textContent = "Copy result"; copyBtn.classList.remove("copied"); }, 1500);
